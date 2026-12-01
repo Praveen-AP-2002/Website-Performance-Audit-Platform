@@ -1,0 +1,50 @@
+x-backend: &backend
+  build: ./backend
+  init: true
+  env_file:
+    - path: ./backend/.env
+      required: false
+  environment:
+    NODE_ENV: production
+    HOST: 0.0.0.0
+    PORT: 4000
+    DATABASE_URL: postgresql://audit_user:change_this_local_password@postgres:5432/website_audit
+    FRONTEND_ORIGIN: http://127.0.0.1:${APP_UI_PORT:-5173}
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+
+services:
+  api:
+    <<: *backend
+    command: ["sh", "-c", "node src/db/migrate.js && exec node src/server.js"]
+    ports:
+      - "127.0.0.1:${APP_API_PORT:-4002}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${APP_UI_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: ["node", "src/scanWorker.js"]
+    stop_grace_period: 135s
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
